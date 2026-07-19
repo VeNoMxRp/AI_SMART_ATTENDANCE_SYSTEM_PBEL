@@ -1,8 +1,0 @@
-﻿venv/
-__pycache__/
-*.pyc
-attendance.db
-dataset/
-trainer/
-voiceprints/
-.env
