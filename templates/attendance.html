@@ -1,3 +1,4 @@
+
 {% extends "base.html" %}
 {% block title %}Attendance — AI Smart Attendance System{% endblock %}
 
@@ -5,56 +6,104 @@
 <div class="page-header">
   <div class="eyebrow">Live Scanning</div>
   <h1>Attendance</h1>
-  <p>Run the scanner to recognize faces via the webcam and mark attendance automatically.</p>
+  <p>Use your browser camera to recognize registered people and mark attendance.</p>
 </div>
 
 <div class="panel">
-  <div class="panel-title">
-    Scanner
-    <form method="POST" action="{{ url_for('recognize') }}" data-confirm-camera>
-      <button type="submit" class="btn">Start Scan</button>
-    </form>
+  <div class="panel-title">Face Scanner</div>
+
+  <div style="max-width: 640px;">
+    <video
+      id="cameraPreview"
+      autoplay
+      playsinline
+      muted
+      style="display:none; width:100%; border-radius:10px; background:#111;"
+    ></video>
+
+    <canvas id="captureCanvas" style="display:none;"></canvas>
   </div>
-  {% if marked %}
-    <p style="color: var(--success); font-family: var(--mono); font-size: 13px;">
-      Processed this session: {{ marked | join(', ') }}
-    </p>
-  {% else %}
-    <p style="color: var(--text-dim); font-size: 14px;">
-      Click "Start Scan" to open the camera window. First scan of the day marks
-      <strong>arrival</strong>; the next scan the same day marks <strong>departure</strong>.
-      Press Q in that window to stop.
-    </p>
-  {% endif %}
+
+  <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:15px;">
+    <button type="button" class="btn" id="startScanBtn">
+      Start Scan
+    </button>
+
+    <button
+      type="button"
+      class="btn btn-secondary"
+      id="stopScanBtn"
+      disabled
+    >
+      Stop Scan
+    </button>
+
+    <button
+      type="button"
+      class="btn btn-secondary"
+      onclick="window.location.reload()"
+    >
+      Refresh Records
+    </button>
+  </div>
+
+  <p id="scannerStatus"
+     style="color:var(--text-dim); font-size:14px; margin-top:14px;">
+    Click Start Scan and allow camera access when your browser asks.
+  </p>
+
+  <div id="scanResults"
+       style="margin-top:12px; font-size:14px;"></div>
 </div>
 
 <div class="panel">
-  <div class="panel-title">
-    Voice Assistant
-    <form method="POST" action="{{ url_for('voice_attendance') }}">
-      <button type="submit" class="btn btn-secondary">🎙️ Speak to Mark Attendance</button>
-    </form>
-  </div>
-  <p style="color: var(--text-dim); font-size: 14px;">
-    No camera needed — click the button, then say your full name or ID
-    clearly into the microphone when you hear the prompt. Requires an
-    internet connection and a working microphone on this machine.
+  <div class="panel-title">Voice Assistant</div>
+
+  <form method="POST" action="{{ url_for('voice_attendance') }}">
+    <button type="submit" class="btn btn-secondary">
+      🎙️ Speak to Mark Attendance
+    </button>
+  </form>
+
+  <p style="color:var(--text-dim); font-size:14px;">
+    No camera needed. Click the button and follow the voice prompt.
+    Voice attendance requires a working microphone and the required
+    server-side audio support.
   </p>
 </div>
 
 <div class="panel">
   <div class="panel-title">
     Records
-    <div style="display:flex; gap:10px; align-items:center;">
-      <form method="GET" action="{{ url_for('attendance') }}" style="display:flex; gap:8px;">
-        <input type="text" name="date" value="{{ date_filter }}" placeholder="YYYY-MM-DD"
-               style="margin-bottom:0; padding:8px 10px; font-size:13px; width:150px;">
-        <button type="submit" class="btn btn-secondary" style="padding:8px 14px;">Filter</button>
+
+    <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+      <form method="GET"
+            action="{{ url_for('attendance') }}"
+            style="display:flex; gap:8px;">
+        <input
+          type="text"
+          name="date"
+          value="{{ date_filter }}"
+          placeholder="YYYY-MM-DD"
+          style="margin-bottom:0; padding:8px 10px; font-size:13px; width:150px;"
+        >
+        <button type="submit"
+                class="btn btn-secondary"
+                style="padding:8px 14px;">
+          Filter
+        </button>
       </form>
-      <a href="{{ url_for('export_attendance_csv', date=date_filter) if date_filter else url_for('export_attendance_csv') }}"
-         class="btn btn-secondary" style="text-decoration:none; padding:8px 14px;">Export CSV</a>
+
+      <a
+        href="{{ url_for('export_attendance_csv', date=date_filter) if date_filter else url_for('export_attendance_csv') }}"
+        class="btn btn-secondary"
+        style="text-decoration:none; padding:8px 14px;"
+      >
+        Export CSV
+      </a>
     </div>
   </div>
+
   {% if records %}
     <table>
       <thead>
@@ -67,25 +116,34 @@
           <th>Status</th>
         </tr>
       </thead>
+
       <tbody>
         {% for r in records %}
         <tr>
           <td>{{ r.person_code }}</td>
           <td>{{ r.name }}</td>
           <td>{{ r.date }}</td>
-          <td><span class="badge">{{ r.time }}</span></td>
           <td>
-            {% if r.time_out %}
-              <span class="badge">{{ r.time_out }}</span>
+            <span class="badge">{{ r.check_in }}</span>
+          </td>
+          <td>
+            {% if r.check_out %}
+              <span class="badge">{{ r.check_out }}</span>
             {% else %}
-              <span style="color: var(--text-dim); font-family: var(--mono); font-size: 12px;">—</span>
+              <span style="color:var(--text-dim);">—</span>
             {% endif %}
           </td>
           <td>
             {% if r.is_late %}
-              <span class="badge" style="background: rgba(224,169,79,0.12); color: var(--warn);">Late</span>
+              <span class="badge"
+                    style="background:rgba(224,169,79,0.12); color:var(--warn);">
+                Late
+              </span>
             {% else %}
-              <span class="badge" style="background: rgba(79,209,122,0.12); color: var(--success);">On Time</span>
+              <span class="badge"
+                    style="background:rgba(79,209,122,0.12); color:var(--success);">
+                On Time
+              </span>
             {% endif %}
           </td>
         </tr>
@@ -93,7 +151,180 @@
       </tbody>
     </table>
   {% else %}
-    <div class="empty-state">No attendance records{% if date_filter %} for {{ date_filter }}{% endif %}.</div>
+    <div class="empty-state">
+      No attendance records{% if date_filter %} for {{ date_filter }}{% endif %}.
+    </div>
   {% endif %}
 </div>
+
+<script>
+(() => {
+  const video = document.getElementById("cameraPreview");
+  const canvas = document.getElementById("captureCanvas");
+  const startButton = document.getElementById("startScanBtn");
+  const stopButton = document.getElementById("stopScanBtn");
+  const statusText = document.getElementById("scannerStatus");
+  const resultsBox = document.getElementById("scanResults");
+
+  let cameraStream = null;
+  let scanning = false;
+
+  function showStatus(message) {
+    statusText.textContent = message;
+  }
+
+  function showMessage(message) {
+    const item = document.createElement("p");
+    item.textContent = message;
+    item.style.margin = "6px 0";
+    resultsBox.prepend(item);
+  }
+
+  async function stopScanning() {
+    scanning = false;
+
+    if (cameraStream) {
+      cameraStream.getTracks().forEach(track => track.stop());
+      cameraStream = null;
+    }
+
+    video.srcObject = null;
+    video.style.display = "none";
+
+    startButton.disabled = false;
+    stopButton.disabled = true;
+
+    showStatus("Scanner stopped. Refresh records to see the latest attendance.");
+  }
+
+  async function sendFrame() {
+    if (!scanning || !cameraStream) return;
+
+    try {
+      if (video.readyState < 2) {
+        setTimeout(sendFrame, 300);
+        return;
+      }
+
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+
+      const context = canvas.getContext("2d");
+      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+      const blob = await new Promise(resolve => {
+        canvas.toBlob(resolve, "image/jpeg", 0.75);
+      });
+
+      if (!blob) {
+        throw new Error("Could not capture a camera frame.");
+      }
+
+      const formData = new FormData();
+      formData.append("frame", blob, "frame.jpg");
+
+      const response = await fetch(
+        "{{ url_for('recognize_frame_route') }}",
+        {
+          method: "POST",
+          body: formData,
+          credentials: "same-origin"
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Recognition request failed.");
+      }
+
+      const recognized = data.faces.filter(face => face.recognized);
+
+      if (recognized.length > 0) {
+        showStatus(
+          "Recognized: " +
+          recognized.map(face => face.name).join(", ")
+        );
+      } else {
+        showStatus("Scanning... No registered face recognized yet.");
+      }
+
+      if (data.messages) {
+        data.messages.forEach(showMessage);
+      }
+
+    } catch (error) {
+      showStatus("Scanner error: " + error.message);
+      console.error("Attendance scanner:", error);
+    }
+
+    if (scanning) {
+      setTimeout(sendFrame, 800);
+    }
+  }
+
+  startButton.addEventListener("click", async () => {
+    try {
+      if (!navigator.mediaDevices ||
+          !navigator.mediaDevices.getUserMedia) {
+        throw new Error(
+          "Camera access is not available. Open this page using HTTPS in a supported browser."
+        );
+      }
+
+      showStatus("Requesting camera access...");
+
+      cameraStream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: "user",
+          width: { ideal: 640 },
+          height: { ideal: 480 }
+        },
+        audio: false
+      });
+
+      video.srcObject = cameraStream;
+      video.style.display = "block";
+
+      await video.play();
+
+      const startResponse = await fetch(
+        "{{ url_for('start_recognition') }}",
+        {
+          method: "POST",
+          credentials: "same-origin"
+        }
+      );
+
+      const startData = await startResponse.json();
+
+      if (!startResponse.ok || !startData.success) {
+        throw new Error(startData.message || "Could not start scanner.");
+      }
+
+      resultsBox.innerHTML = "";
+      scanning = true;
+
+      startButton.disabled = true;
+      stopButton.disabled = false;
+
+      showStatus("Camera active. Looking for registered faces...");
+      sendFrame();
+
+    } catch (error) {
+      await stopScanning();
+      showStatus("Could not start camera: " + error.message);
+      console.error(error);
+    }
+  });
+
+  stopButton.addEventListener("click", stopScanning);
+
+  window.addEventListener("beforeunload", () => {
+    if (cameraStream) {
+      cameraStream.getTracks().forEach(track => track.stop());
+    }
+  });
+})();
+</script>
 {% endblock %}
