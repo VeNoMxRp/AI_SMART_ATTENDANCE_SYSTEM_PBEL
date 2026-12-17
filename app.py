@@ -39,7 +39,7 @@ from werkzeug.security import check_password_hash
 
 import database as db
 import voice_auth
-from capture_faces import capture_faces
+from capture_faces import save_uploaded_faces
 from train_model import train_model
 from recognize import run_recognition, check_duplicate_face
 from voice_assistant import run_voice_attendance
