@@ -47,7 +47,10 @@ from rfid_reader import process_rfid_scan
 from enroll import enroll_voice
 
 app = Flask(__name__)
-app.secret_key = "change-this-secret-key-in-production"
+app.secret_key = os.environ.get("SECRET_KEY", "change-this-secret-key-in-production")
+
+# Initialize database when the app starts, including under Gunicorn
+db.init_db()
 
 login_manager = LoginManager()
 login_manager.init_app(app)
@@ -359,5 +362,4 @@ def api_attendance_today():
 
 
 if __name__ == "__main__":
-    db.init_db()
     app.run(debug=True, host="0.0.0.0", port=5000)
