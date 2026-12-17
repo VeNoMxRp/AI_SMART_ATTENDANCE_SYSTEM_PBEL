@@ -34,7 +34,8 @@ from flask import (
     url_for,
     flash,
     jsonify,
-    Response
+    Response,
+    session
 )
 
 from flask_login import (
@@ -52,7 +53,7 @@ import voice_auth
 
 from capture_faces import save_uploaded_faces
 from train_model import train_model
-from recognize import run_recognition, check_duplicate_face
+from recognize import recognize_frame, check_duplicate_face
 from voice_assistant import run_voice_attendance
 from rfid_reader import process_rfid_scan
 from enroll import enroll_voice
@@ -371,47 +372,111 @@ def train():
 
 
 # --------------------------------------------------
-# Face recognition and attendance
+# Browser-based face recognition and attendance
 # --------------------------------------------------
 
-@app.route("/recognize", methods=["GET", "POST"])
+@app.route("/recognize", methods=["GET"])
 @login_required
 def recognize():
-
-    marked = []
-
-    if request.method == "POST":
-
-        try:
-
-            marked = run_recognition()
-
-            flash(
-                f"Recognition session ended. "
-                f"Marked {len(marked)} people present.",
-                "success"
-            )
-
-        except Exception as e:
-
-            app.logger.exception(
-                "Face recognition failed"
-            )
-
-            flash(
-                f"Recognition failed: {e}",
-                "error"
-            )
-
-    records = annotate_late(
-        db.get_attendance_by_date()
-    )
+    """Display the attendance page with browser-based camera scanning."""
+    records = annotate_late(db.get_attendance_by_date())
 
     return render_template(
         "attendance.html",
-        marked=marked,
-        records=records
+        marked=[],
+        records=records,
+        date_filter=""
     )
+
+
+@app.route("/recognize/start", methods=["POST"])
+@login_required
+def start_recognition():
+    """Start a new browser scanning session."""
+    session["scan_marked_codes"] = []
+
+    return jsonify({
+        "success": True,
+        "message": "Scanner started."
+    })
+
+
+@app.route("/recognize/frame", methods=["POST"])
+@login_required
+def recognize_frame_route():
+    """Recognize faces in one JPEG frame uploaded by the browser."""
+    uploaded_frame = request.files.get("frame")
+
+    if uploaded_frame is None:
+        return jsonify({
+            "success": False,
+            "message": "No camera frame received."
+        }), 400
+
+    try:
+        image_bytes = uploaded_frame.read()
+        faces = recognize_frame(image_bytes)
+
+        # Flask's signed session cookie keeps this list for this browser session.
+        marked_codes = session.get("scan_marked_codes", [])
+        marked_this_frame = []
+        messages = []
+
+        for face in faces:
+            if not face.get("recognized"):
+                continue
+
+            person_code = face["person_code"]
+            name = face["name"]
+
+            # Avoid toggling check-in/check-out on every camera frame.
+            if person_code in marked_codes:
+                continue
+
+            person = db.get_person_by_code(person_code)
+
+            if not person:
+                messages.append(
+                    f"{name} ({person_code}) is not in the people database."
+                )
+                # Don't add to marked_codes; a later frame can retry.
+                continue
+
+            result = db.mark_attendance(person["id"])
+            marked_codes.append(person_code)
+
+            marked_this_frame.append({
+                "person_code": person_code,
+                "name": name,
+                "attendance": result
+            })
+
+            if result == "checked_in":
+                messages.append(f"Arrival marked for {name}.")
+            elif result == "checked_out":
+                messages.append(f"Departure marked for {name}.")
+            else:
+                messages.append(
+                    f"{name} has already completed attendance today."
+                )
+
+        session["scan_marked_codes"] = marked_codes
+
+        return jsonify({
+            "success": True,
+            "faces": faces,
+            "marked": marked_this_frame,
+            "messages": messages,
+            "marked_count": len(marked_codes)
+        })
+
+    except Exception as e:
+        app.logger.exception("Browser face recognition failed")
+
+        return jsonify({
+            "success": False,
+            "message": str(e)
+        }), 500
 
 
 # --------------------------------------------------
