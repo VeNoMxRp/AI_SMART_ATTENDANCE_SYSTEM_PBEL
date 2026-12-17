@@ -1,37 +1,200 @@
+
 {% extends "base.html" %}
 {% block title %}Register — AI Smart Attendance System{% endblock %}
 
 {% block content %}
+
 <div class="page-header">
-  <div class="eyebrow">Enrollment</div>
-  <h1>Register a New Person</h1>
-  <p>This opens the webcam on the machine running this server and captures
-     ~100 face samples. Make sure the camera window has focus and good lighting.</p>
+    <div class="eyebrow">Enrollment</div>
+    <h1>Register a New Person</h1>
+    <p>Allow camera access and keep your face visible during capture.</p>
 </div>
 
-<div class="panel" style="max-width: 480px;">
-  <form method="POST" action="{{ url_for('register') }}" data-confirm-camera>
+<div class="panel" style="max-width: 600px;">
+
     <label for="person_code">Person ID / Roll No. / Employee Code</label>
-    <input type="text" id="person_code" name="person_code" required placeholder="e.g. EMP1024">
+    <input type="text" id="person_code" required
+           placeholder="e.g. EMP1024">
 
     <label for="name">Full Name</label>
-    <input type="text" id="name" name="name" required placeholder="e.g. Priya Sharma">
+    <input type="text" id="name" required
+           placeholder="e.g. Priya Sharma">
 
-    <button type="submit" class="btn">Start Face Capture</button>
-  </form>
+    <div style="margin-top:20px;">
+        <video id="camera" autoplay playsinline
+               style="width:100%; border-radius:12px; background:#111;">
+        </video>
+    </div>
+
+    <canvas id="canvas" hidden></canvas>
+
+    <p id="status">Camera is not started.</p>
+
+    <button type="button" class="btn" id="startCamera">
+        Start Camera
+    </button>
+
+    <button type="button" class="btn" id="captureButton" disabled>
+        Capture 100 Face Samples
+    </button>
+
 </div>
 
 <div class="panel">
-  <div class="panel-title">
-    Next Step
-    <form method="POST" action="{{ url_for('train') }}">
-      <button type="submit" class="btn btn-secondary">Train Model</button>
-    </form>
-  </div>
-  <p style="color: var(--text-dim); font-size: 14px;">
-    After capturing faces for everyone you want to register, click
-    <strong>Train Model</strong> to update the recognizer before running
-    live attendance scanning.
-  </p>
+    <div class="panel-title">
+        Next Step
+        <form method="POST" action="{{ url_for('train') }}">
+            <button type="submit" class="btn btn-secondary">
+                Train Model
+            </button>
+        </form>
+    </div>
+
+    <p style="color:var(--text-dim);font-size:14px;">
+        Train the model after registering all people.
+    </p>
 </div>
+
+<script>
+const video = document.getElementById("camera");
+const canvas = document.getElementById("canvas");
+const statusText = document.getElementById("status");
+
+const startButton = document.getElementById("startCamera");
+const captureButton = document.getElementById("captureButton");
+
+let cameraStream = null;
+
+function wait(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+startButton.addEventListener("click", async () => {
+    try {
+        cameraStream = await navigator.mediaDevices.getUserMedia({
+            video: {
+                facingMode: "user",
+                width: { ideal: 640 },
+                height: { ideal: 480 }
+            },
+            audio: false
+        });
+
+        video.srcObject = cameraStream;
+        await video.play();
+
+        statusText.textContent = "Camera ready. Position your face.";
+        captureButton.disabled = false;
+        startButton.disabled = true;
+
+    } catch (error) {
+        statusText.textContent =
+            "Camera error: " + error.name + " - " + error.message;
+    }
+});
+
+
+function captureFrame() {
+    return new Promise((resolve, reject) => {
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+
+        const context = canvas.getContext("2d");
+        context.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+        canvas.toBlob(blob => {
+            if (blob) {
+                resolve(blob);
+            } else {
+                reject(new Error("Could not capture image."));
+            }
+        }, "image/jpeg", 0.75);
+    });
+}
+
+
+captureButton.addEventListener("click", async () => {
+
+    const personCode =
+        document.getElementById("person_code").value.trim();
+
+    const name =
+        document.getElementById("name").value.trim();
+
+    if (!personCode || !name) {
+        alert("Enter person code and full name.");
+        return;
+    }
+
+    if (!cameraStream || !video.videoWidth) {
+        alert("Start the camera first.");
+        return;
+    }
+
+    captureButton.disabled = true;
+    startButton.disabled = true;
+
+    const formData = new FormData();
+
+    formData.append("person_code", personCode);
+    formData.append("name", name);
+
+    try {
+        const total = 100;
+
+        for (let i = 0; i < total; i++) {
+
+            const blob = await captureFrame();
+
+            formData.append(
+                "frames",
+                blob,
+                `frame_${i + 1}.jpg`
+            );
+
+            statusText.textContent =
+                `Capturing images: ${i + 1}/${total}`;
+
+            await wait(120);
+        }
+
+        statusText.textContent =
+            "Uploading images and detecting faces...";
+
+        cameraStream.getTracks().forEach(track => track.stop());
+        cameraStream = null;
+
+        const response = await fetch(
+            "{{ url_for('register_capture') }}",
+            {
+                method: "POST",
+                body: formData
+            }
+        );
+
+        const result = await response.json();
+
+        statusText.textContent = result.message;
+
+        if (result.success) {
+            statusText.textContent +=
+                " You can now register another person or train the model.";
+        }
+
+    } catch (error) {
+        statusText.textContent = "Error: " + error.message;
+
+    } finally {
+        if (cameraStream) {
+            cameraStream.getTracks().forEach(track => track.stop());
+            cameraStream = null;
+        }
+
+        captureButton.disabled = false;
+        startButton.disabled = false;
+    }
+});
+
+</script>
+
 {% endblock %}
